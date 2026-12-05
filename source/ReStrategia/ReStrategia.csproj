@@ -96,7 +96,7 @@
   <ItemGroup>
     <None Include="..\.editorconfig" Link=".editorconfig" />
   </ItemGroup>
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(OS)' == 'Windows_NT'">
     <Exec Command="xcopy /E /H /Y &quot;$(GameDataPath)&quot; &quot;$(KSPGameDataPath)&quot;" />
   </Target>
 </Project>

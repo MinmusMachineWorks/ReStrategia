@@ -1,0 +1,67 @@
+name: Build & release
+
+# Every push and PR: compile ReStrategia.dll, package the mod and validate its .ckan (dry run,
+# uploaded as an artifact).
+# A v*.*.* tag: also create the GitHub release and publish the .ckan to KSP-Mods-CKAN.
+# Packaging and publishing live in the shared workflow, MinmusMachineWorks/KSP-Mods-CKAN
+# .github/workflows/release-mod.yml. CKAN metadata is in ckan/metadata.json.
+# Versions are upstream's plus a fourth number for our fixes, e.g. v2.0.0.1.
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.x'
+
+      # A fake KSP install at $KSP_ROOT (/tmp/ksp) with the mods ReStrategia references.
+      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/setup-ckan@1.1.1
+
+      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/install-dependencies@1.1.1
+        with:
+          dependency-identifiers: 'ContractConfigurator CustomBarnKit Kopernicus KopernicusExpansionContinueder Singularity'
+
+      # KSP's own libraries (stripped), where the csproj's $(KSP) HintPaths expect them.
+      - name: Download KSP libraries
+        run: |
+          wget --quiet https://github.com/KSPModdingLibs/KSPLibs/raw/main/KSP-1.12.5.zip -O "$RUNNER_TEMP/ksp.zip"
+          unzip -q "$RUNNER_TEMP/ksp.zip" -d "$KSP_ROOT"
+
+      # Builds GameData/ReStrategia/ReStrategia.dll over the committed one.
+      - name: Build
+        run: dotnet build source/ReStrategia.sln -c Release "-p:KSP=$KSP_ROOT"
+
+      - name: Stage package
+        run: |
+          rm -f GameData/ReStrategia/*.pdb
+          mkdir -p "$RUNNER_TEMP/build"
+          cp -R GameData LICENSE.txt README.md "$RUNNER_TEMP/build/"
+          find "$RUNNER_TEMP/build" -type f | head -50
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReStrategia-build
+          path: ${{ runner.temp }}/build
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    permissions:
+      contents: write
+    uses: MinmusMachineWorks/KSP-Mods-CKAN/.github/workflows/release-mod.yml@main
+    with:
+      package-dir: package
+      include: GameData LICENSE.txt README.md
+      build-artifact: ReStrategia-build
+      publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    secrets: inherit
